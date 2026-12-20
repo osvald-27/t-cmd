@@ -1,0 +1,6 @@
+# Small VyOS config batch
+configure
+set system host-name CORE-R1
+commit
+save
+exit

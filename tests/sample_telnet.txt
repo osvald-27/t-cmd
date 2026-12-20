@@ -1,0 +1,4 @@
+# Used with tools/mock_vyos.py. The middle line is meant to be flagged.
+show version
+bogus-command
+show interfaces

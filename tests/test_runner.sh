@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Integration tests for t-cmd. Run from the repo root with: make test
+set -uo pipefail
+
+BIN="./build/t-cmd"
+MOCK_PORT=15023
+PASS=0
+FAIL=0
+LISTENER_PID=""
+MOCK_PID=""
+
+cleanup() {
+    [ -n "$LISTENER_PID" ] && kill -INT "$LISTENER_PID" 2>/dev/null
+    [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null
+    wait 2>/dev/null
+}
+trap cleanup EXIT
+
+ok()   { echo "[PASS] $1"; PASS=$((PASS + 1)); }
+bad()  { echo "[FAIL] $1"; FAIL=$((FAIL + 1)); }
+
+expect_rc() {   # name expected actual
+    if [ "$3" -eq "$2" ]; then ok "$1"; else bad "$1 (wanted exit $2, got $3)"; fi
+}
+
+if [ ! -x "$BIN" ]; then
+    echo "Build first with: make"
+    exit 1
+fi
+
+echo "=== t-cmd tests ==="
+
+# 1. Command line checks
+$BIN >/dev/null 2>&1;                          expect_rc "no arguments is an error" 2 $?
+$BIN tests/sample_local.txt -n abc >/dev/null 2>&1; expect_rc "bad port is an error" 2 $?
+$BIN tests/sample_local.txt -d -5 >/dev/null 2>&1;  expect_rc "bad delay is an error" 2 $?
+$BIN --help >/dev/null 2>&1;                   expect_rc "help exits cleanly" 0 $?
+$BIN --listen tests/sample_local.txt >/dev/null 2>&1; expect_rc "listen with a file is an error" 2 $?
+$BIN /nonexistent_file.txt >/dev/null 2>&1;    expect_rc "missing file is an IO error" 3 $?
+
+# 2. Dispatch with no worker running
+$BIN tests/sample_local.txt >/dev/null 2>&1;   expect_rc "no worker gives an IPC error" 4 $?
+
+# 3. Local terminal to terminal
+$BIN --listen > /tmp/tcmd_listener_test.log 2>&1 &
+LISTENER_PID=$!
+sleep 0.4
+
+OUTPUT=$($BIN tests/sample_local.txt 2>&1); RC=$?
+expect_rc "batch with a failing line exits 1" 1 $RC
+echo "$OUTPUT" | grep -q "Step 3: continued after the failure" && ok "batch carried on after the failure" || bad "batch stopped after the failure"
+echo "$OUTPUT" | grep -q "Total: 3 | Succeeded: 2 | Failed: 1" && ok "summary counts are right" || bad "summary counts are wrong"
+grep -q "Step 3" /tmp/tcmd_listener_test.log && ok "worker terminal also showed the output" || bad "worker terminal missed the output"
+
+OUTPUT=$($BIN tests/sample_crlf.txt 2>&1); RC=$?
+expect_rc "CRLF file runs clean" 0 $RC
+echo "$OUTPUT" | grep -q "Total: 2 | Succeeded: 2 | Failed: 0" && ok "CRLF file, blanks and comments skipped" || bad "CRLF file parsed wrongly"
+echo "$OUTPUT" | grep -q $'\r' && bad "a stray CR reached the output" || ok "no stray CR in the output"
+
+$BIN --listen >/dev/null 2>&1;                 expect_rc "second worker is refused" 4 $?
+
+SOCK="/tmp/t-cmd-$(id -u).sock"
+kill -INT "$LISTENER_PID"; wait "$LISTENER_PID" 2>/dev/null; LISTENER_PID=""
+[ ! -e "$SOCK" ] && ok "Ctrl+C removed the socket" || bad "socket was left behind"
+
+# 4. Stub protocols
+$BIN tests/sample_vyos.txt -n 8080 -p http >/dev/null 2>&1;   expect_rc "http stub gives code 7" 7 $?
+$BIN tests/sample_vyos.txt -n 8443 -p https >/dev/null 2>&1;  expect_rc "https stub gives code 7" 7 $?
+$BIN tests/sample_vyos.txt -n 8080 -p gopher >/dev/null 2>&1; expect_rc "unknown protocol gives code 7" 7 $?
+
+# 5. Telnet against the mock console (needs python3)
+if command -v python3 >/dev/null 2>&1; then
+    python3 tools/mock_vyos.py "$MOCK_PORT" >/dev/null 2>&1 &
+    MOCK_PID=$!
+    sleep 0.6
+
+    OUTPUT=$($BIN tests/sample_telnet.txt -n "$MOCK_PORT" -p telnet -d 20 2>&1); RC=$?
+    expect_rc "telnet batch with a bad line exits 1" 1 $RC
+    echo "$OUTPUT" | grep -q "logged in as 'vyos'" && ok "telnet login worked" || bad "telnet login failed"
+    echo "$OUTPUT" | grep -q "Total: 3 | Clean: 2 | Flagged: 1" && ok "telnet summary is right" || bad "telnet summary is wrong"
+    echo "$OUTPUT" | grep -q "show interfaces" && ok "telnet carried on after the flagged line" || bad "telnet stopped early"
+
+    OUTPUT=$($BIN tests/sample_telnet.txt --ip 127.0.0.1 -n "$MOCK_PORT" -d 20 2>&1); RC=$?
+    expect_rc "--ip together with -n works" 1 $RC
+
+    $BIN tests/sample_telnet.txt -n "$MOCK_PORT" -u wrong -w wrong >/dev/null 2>&1
+    expect_rc "wrong login gives code 6" 6 $?
+else
+    echo "[SKIP] python3 not found, telnet tests skipped"
+fi
+
+$BIN tests/sample_vyos.txt -n 1 -p telnet >/dev/null 2>&1; expect_rc "closed port gives code 5" 5 $?
+
+echo "=== $PASS passed, $FAIL failed ==="
+[ "$FAIL" -eq 0 ]

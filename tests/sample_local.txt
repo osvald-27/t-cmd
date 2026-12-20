@@ -1,0 +1,4 @@
+# Local batch: one good line, one that fails on purpose, one good line after it
+echo "Step 1: valid command"
+ls /nonexistent_tcmd_test_path_12345
+echo "Step 3: continued after the failure"
