@@ -52,6 +52,8 @@ t-cmd commands.txt --ip 192.168.1.10
 
 A port alone means 127.0.0.1, which is what GNS3 console ports use. An IP alone uses the normal port for the protocol (23 for telnet, 80 for http, 443 for https). Telnet is the default protocol.
 
+`-ip 192.168.1.10` with a single dash works the same as `--ip 192.168.1.10`, and so does `-i 192.168.1.10`.
+
 If the console asks for a login, t-cmd logs in with vyos and vyos. Change that with `-u` and `-w`.
 
 Lines are sent with a 150 ms pause between them. If your console still drops characters, slow it down with `-d 400`. Use `-v` to see what t-cmd sees while it waits for prompts.

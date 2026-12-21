@@ -5,7 +5,6 @@
 1. http transport, with a POST of the command to the device.
 2. https transport with TLS, aimed at the VyOS HTTPS API.
 3. Per command timeouts, so one slow command can wait longer than the rest.
-4. Accept `-ip` with a single dash.
 
 ## Later ideas
 
