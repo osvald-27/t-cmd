@@ -17,7 +17,8 @@ make test
 sudo make install
 t-cmd --version
 ```
-
+`make` compiles into `build/`. If you are testing changes and want to throw away the local build files, run `make clean`. 
+Once you are happy with a build—or after pulling new changes—run `sudo make install` to install or update the system-wide `t-cmd` binary.
 `make debug` builds with symbols and no optimisation. `sudo make uninstall` removes it again.
 
 ## How to use it
