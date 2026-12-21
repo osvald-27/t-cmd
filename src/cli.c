@@ -21,6 +21,7 @@ void cli_print_usage(const char *prog_name) {
         "  -l, --listen          Run as the local terminal worker\n"
         "  -n, --net <target>    Port (5006) or host:port (192.168.1.10:23)\n"
         "  -i, --ip <address>    Target IP or hostname (default: %s)\n"
+        "                        -ip with a single dash works too\n"
         "  -p, --prot <proto>    Protocol: telnet (default), http, https\n"
         "  -u, --user <user>     Login username (default: %s)\n"
         "  -w, --pass <pass>     Login password (default: %s)\n"
@@ -65,6 +66,48 @@ static int parse_net_target(const char *target, char *host_out, size_t host_len,
     return 0;
 }
 
+/* getopt_long reads "-ip" as -i with the value "p", so t-cmd would quietly try a host
+ * called "p". Turn an exact "-ip" into "--ip" before parsing. When "-ip" is the value of
+ * a flag that takes one (as in "-u -ip"), it is left alone. */
+static void rewrite_single_dash_ip(int argc, char **argv, const char *short_opts,
+                                   const struct option *long_opts) {
+    for (int i = 1; i < argc; ++i) {
+        const char *arg = argv[i];
+
+        if (strcmp(arg, "--") == 0) return;   /* nothing after this is an option */
+        if (strcmp(arg, "-ip") == 0) {
+            argv[i] = "--ip";
+            continue;
+        }
+        if (arg[0] != '-' || arg[1] == '\0') continue;
+
+        if (arg[1] == '-') {
+            /* "--user value" uses the next argument, "--user=value" does not */
+            const char *name = arg + 2;
+            if (strchr(name, '=')) continue;
+            size_t len = strlen(name);
+            for (const struct option *o = long_opts; o->name; ++o) {
+                if (o->has_arg == required_argument && strncmp(o->name, name, len) == 0) {
+                    ++i;
+                    break;
+                }
+            }
+            continue;
+        }
+
+        /* Short flags, possibly grouped like "-vu". A flag that takes a value uses the
+         * rest of the argument, or the next argument when it is the last letter. */
+        for (const char *c = arg + 1; *c; ++c) {
+            const char *spec = (*c == ':') ? NULL : strchr(short_opts, *c);
+            if (!spec) break;
+            if (spec[1] == ':') {
+                if (c[1] == '\0') ++i;
+                break;
+            }
+        }
+    }
+}
+
 int cli_parse(int argc, char **argv, tcmd_config_t *cfg) {
     memset(cfg, 0, sizeof(*cfg));
     snprintf(cfg->host,  sizeof(cfg->host),  "%s", TCMD_DEFAULT_HOST);
@@ -91,9 +134,12 @@ int cli_parse(int argc, char **argv, tcmd_config_t *cfg) {
     bool has_net = false;
     bool has_ip = false;
     int opt;
+    static const char short_opts[] = "ln:i:p:u:w:d:vVh";
+
+    rewrite_single_dash_ip(argc, argv, short_opts, long_opts);
 
     optind = 1;
-    while ((opt = getopt_long(argc, argv, "ln:i:p:u:w:d:vVh", long_opts, NULL)) != -1) {
+    while ((opt = getopt_long(argc, argv, short_opts, long_opts, NULL)) != -1) {
         switch (opt) {
             case 'l':
                 has_listen = true;

@@ -87,6 +87,16 @@ if command -v python3 >/dev/null 2>&1; then
     OUTPUT=$($BIN tests/sample_telnet.txt --ip 127.0.0.1 -n "$MOCK_PORT" -d 20 2>&1); RC=$?
     expect_rc "--ip together with -n works" 1 $RC
 
+    OUTPUT=$($BIN tests/sample_telnet.txt -ip 127.0.0.1 -n "$MOCK_PORT" -d 20 2>&1); RC=$?
+    expect_rc "-ip with a single dash works like --ip" 1 $RC
+    echo "$OUTPUT" | grep -q "logged in as 'vyos'" && ok "-ip reached the right host" || bad "-ip did not reach 127.0.0.1"
+
+    $BIN tests/sample_telnet.txt -i 127.0.0.1 -n "$MOCK_PORT" -d 20 >/dev/null 2>&1
+    expect_rc "-i still works" 1 $?
+
+    $BIN tests/sample_telnet.txt -n "$MOCK_PORT" -u -ip -d 20 >/dev/null 2>&1
+    expect_rc "-ip as the value of -u is left alone" 6 $?
+
     $BIN tests/sample_telnet.txt -n "$MOCK_PORT" -u wrong -w wrong >/dev/null 2>&1
     expect_rc "wrong login gives code 6" 6 $?
 else
