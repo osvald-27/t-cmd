@@ -48,22 +48,44 @@ static int send_raw(int fd, const void *buf, size_t len) {
     return 0;
 }
 
+/* A control sequence can arrive cut in two by TCP. The unfinished part is kept here
+   and put in front of the next read, even when that read happens in a later call. */
+#define TEL_CARRY_MAX 3   /* longest carry: IAC SB and a lone IAC that may start IAC SE */
+
+typedef struct {
+    unsigned char carry[TEL_CARRY_MAX];
+    size_t carry_len;
+} telnet_state_t;
+
 /* Removes Telnet control bytes from what we received and refuses every option the
-   other side offers (WILL becomes DONT, DO becomes WONT). Returns the clean length. */
-static size_t filter_iac_bytes(int fd, const unsigned char *in, size_t in_len, char *out) {
+   other side offers (WILL becomes DONT, DO becomes WONT). Returns the clean length.
+   A sequence the input ends in the middle of is not judged: its bytes go to carry
+   (at most TEL_CARRY_MAX) and *carry_len says how many, so the caller can put them
+   in front of the next read. A cut subnegotiation keeps only IAC SB, plus a final
+   IAC if one is waiting for its SE, because what is inside is thrown away anyway. */
+static size_t filter_iac_bytes(int fd, const unsigned char *in, size_t in_len, char *out,
+                               unsigned char *carry, size_t *carry_len) {
     size_t out_idx = 0;
     size_t i = 0;
+    *carry_len = 0;
 
     while (i < in_len) {
         if (in[i] == TEL_IAC) {
-            if (i + 1 >= in_len) break;
+            if (i + 1 >= in_len) {
+                carry[(*carry_len)++] = TEL_IAC;
+                break;
+            }
             unsigned char cmd = in[i + 1];
 
             if (cmd == TEL_IAC) {
                 out[out_idx++] = (char)TEL_IAC;
                 i += 2;
             } else if (cmd == TEL_WILL || cmd == TEL_WONT || cmd == TEL_DO || cmd == TEL_DONT) {
-                if (i + 2 >= in_len) break;
+                if (i + 2 >= in_len) {
+                    carry[(*carry_len)++] = TEL_IAC;
+                    carry[(*carry_len)++] = cmd;
+                    break;
+                }
                 unsigned char reply[3] = {
                     TEL_IAC,
                     (cmd == TEL_WILL || cmd == TEL_WONT) ? TEL_DONT : TEL_WONT,
@@ -72,9 +94,21 @@ static size_t filter_iac_bytes(int fd, const unsigned char *in, size_t in_len, c
                 (void)send_raw(fd, reply, sizeof(reply));
                 i += 3;
             } else if (cmd == TEL_SB) {
+                /* skip to IAC SE; inside, IAC IAC is a data byte and not the end */
                 i += 2;
-                while (i + 1 < in_len && !(in[i] == TEL_IAC && in[i + 1] == TEL_SE)) i++;
-                if (i + 1 < in_len) i += 2;
+                bool done = false;
+                while (i < in_len) {
+                    if (in[i] != TEL_IAC) { i++; continue; }
+                    if (i + 1 >= in_len) break;
+                    i += 2;
+                    if (in[i - 1] == TEL_SE) { done = true; break; }
+                }
+                if (!done) {
+                    carry[(*carry_len)++] = TEL_IAC;
+                    carry[(*carry_len)++] = TEL_SB;
+                    if (i < in_len) carry[(*carry_len)++] = TEL_IAC;
+                    break;
+                }
             } else {
                 i += 2;
             }
@@ -101,7 +135,10 @@ static bool ends_with_prompt(const char *buf, size_t len) {
 
 /* Collects output until the device goes quiet. After a prompt shows up we only wait
    post_prompt_ms more, otherwise TEL_QUIET_MS. Caller frees the result. */
-static char *read_until_idle_or_prompt(int fd, int initial_timeout_ms, int post_prompt_ms) {
+static char *read_until_idle_or_prompt(transport_ctx_t *ctx, int initial_timeout_ms,
+                                       int post_prompt_ms) {
+    int fd = ctx->sock_fd;
+    telnet_state_t *st = (telnet_state_t *)ctx->proto_data;
     size_t cap = 4096;
     size_t len = 0;
     char *acc = malloc(cap);
@@ -116,12 +153,16 @@ static char *read_until_idle_or_prompt(int fd, int initial_timeout_ms, int post_
         if (pr < 0 && errno == EINTR) continue;
         if (pr <= 0) break;
 
-        unsigned char raw[1024];
-        ssize_t n = recv(fd, raw, sizeof(raw), 0);
+        /* the unfinished sequence from the last read goes first */
+        unsigned char raw[TEL_CARRY_MAX + 1024];
+        size_t held = st->carry_len;
+        memcpy(raw, st->carry, held);
+        ssize_t n = recv(fd, raw + held, sizeof(raw) - held, 0);
         if (n <= 0) break;
 
         char clean[sizeof(raw) + 1];
-        size_t clen = filter_iac_bytes(fd, raw, (size_t)n, clean);
+        size_t clen = filter_iac_bytes(fd, raw, held + (size_t)n, clean,
+                                       st->carry, &st->carry_len);
 
         if (len + clen + 1 > cap) {
             cap = (len + clen + 1) * 2;
@@ -191,6 +232,14 @@ static int telnet_connect(transport_ctx_t *ctx, const char *host, int port) {
     }
 
     freeaddrinfo(res);
+
+    telnet_state_t *st = calloc(1, sizeof(*st));
+    if (!st) {
+        fprintf(stderr, "[t-cmd] Out of memory\n");
+        close(fd);
+        return TCMD_ERR_NET;
+    }
+    ctx->proto_data = st;
     ctx->sock_fd = fd;
     return TCMD_OK;
 }
@@ -199,7 +248,7 @@ static int telnet_authenticate(transport_ctx_t *ctx, const char *user, const cha
     /* a bare newline wakes up QEMU and GNS3 serial consoles */
     (void)send_raw(ctx->sock_fd, "\r\n", 2);
 
-    char *banner = read_until_idle_or_prompt(ctx->sock_fd, 1500, 250);
+    char *banner = read_until_idle_or_prompt(ctx, 1500, 250);
     if (!banner) return TCMD_ERR_NET;
 
     if (ctx->verbose) printf("[telnet-debug] Initial banner:\n%s\n", banner);
@@ -219,7 +268,7 @@ static int telnet_authenticate(transport_ctx_t *ctx, const char *user, const cha
     snprintf(line, sizeof(line), "%s\r", user);
     (void)send_raw(ctx->sock_fd, line, strlen(line));
 
-    char *pass_prompt = read_until_idle_or_prompt(ctx->sock_fd, 2000, 250);
+    char *pass_prompt = read_until_idle_or_prompt(ctx, 2000, 250);
     bool got_pass_prompt = pass_prompt && strstr(pass_prompt, "Password:") != NULL;
     free(pass_prompt);
     if (!got_pass_prompt) {
@@ -230,7 +279,7 @@ static int telnet_authenticate(transport_ctx_t *ctx, const char *user, const cha
     snprintf(line, sizeof(line), "%s\r", pass);
     (void)send_raw(ctx->sock_fd, line, strlen(line));
 
-    char *post_login = read_until_idle_or_prompt(ctx->sock_fd, 2500, 300);
+    char *post_login = read_until_idle_or_prompt(ctx, 2500, 300);
     bool bad = !post_login ||
                strstr(post_login, "Login incorrect") != NULL ||
                strstr(post_login, "login:") != NULL;
@@ -264,7 +313,7 @@ static int telnet_execute_line(transport_ctx_t *ctx, const char *cmd,
 
     /* commit and save can take a while on a router, give them longer */
     int wait_ms = (strncmp(cmd, "commit", 6) == 0 || strncmp(cmd, "save", 4) == 0) ? 5000 : 1500;
-    char *resp = read_until_idle_or_prompt(ctx->sock_fd, wait_ms, 250);
+    char *resp = read_until_idle_or_prompt(ctx, wait_ms, 250);
     if (!resp) return TCMD_ERR_NET;
 
     *out_buf = resp;
@@ -279,6 +328,10 @@ static void telnet_disconnect(transport_ctx_t *ctx) {
     if (ctx && ctx->sock_fd >= 0) {
         close(ctx->sock_fd);
         ctx->sock_fd = -1;
+    }
+    if (ctx) {
+        free(ctx->proto_data);
+        ctx->proto_data = NULL;
     }
 }
 
