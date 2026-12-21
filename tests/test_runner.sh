@@ -99,6 +99,28 @@ if command -v python3 >/dev/null 2>&1; then
 
     $BIN tests/sample_telnet.txt -n "$MOCK_PORT" -u wrong -w wrong >/dev/null 2>&1
     expect_rc "wrong login gives code 6" 6 $?
+
+    # The same console with every control sequence cut across two reads
+    SPLIT_PORT=$((MOCK_PORT + 1))
+    python3 tools/mock_vyos.py "$SPLIT_PORT" --split > /tmp/tcmd_mock_split.log 2>&1 &
+    SPLIT_PID=$!
+    sleep 0.6
+
+    OUTPUT=$($BIN tests/sample_telnet.txt -n "$SPLIT_PORT" -p telnet -d 20 2>&1); RC=$?
+    kill "$SPLIT_PID" 2>/dev/null; wait "$SPLIT_PID" 2>/dev/null
+    expect_rc "split telnet batch with a bad line exits 1" 1 $RC
+    echo "$OUTPUT" | grep -q "Total: 3 | Clean: 2 | Flagged: 1" && ok "split telnet summary is right" || bad "split telnet summary is wrong"
+    STRAY=$(printf '%s' "$OUTPUT" | LC_ALL=C tr -cd '\360-\376' | wc -c)
+    [ "$STRAY" -eq 0 ] && ok "no stray control bytes from split sequences" || bad "$STRAY stray control bytes in the output"
+    echo "$OUTPUT" | grep -q "leak" && bad "split subnegotiation leaked into the output" || ok "split subnegotiation was dropped"
+    BYTE_LINES=$(echo "$OUTPUT" | LC_ALL=C grep -cF $'byte [\xff] sub [] end')
+    [ "$BYTE_LINES" -eq 3 ] && ok "split IAC IAC came through as one 0xFF byte" || bad "split IAC IAC was lost or doubled"
+    if grep -q "refused: DONT 1" /tmp/tcmd_mock_split.log && grep -q "refused: WONT 24" /tmp/tcmd_mock_split.log; then
+        ok "split option offers were refused"
+    else
+        bad "split option offers went unanswered"
+    fi
+    [ "$(grep -c "refused: WONT 31" /tmp/tcmd_mock_split.log)" -eq 3 ] && ok "offer split across two commands was refused" || bad "offer split across two commands went unanswered"
 else
     echo "[SKIP] python3 not found, telnet tests skipped"
 fi
