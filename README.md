@@ -15,6 +15,7 @@ It is plain C11, no libraries beyond what Linux already has. It is built and tes
 make
 make test
 sudo make install
+t-cmd --version
 ```
 
 `make debug` builds with symbols and no optimisation. `sudo make uninstall` removes it again.

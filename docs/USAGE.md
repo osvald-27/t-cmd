@@ -1,5 +1,12 @@
 # Usage notes
 
+## Version
+
+```bash
+t-cmd -V
+t-cmd --version
+```
+
 ## Two terminals, same machine
 
 Terminal A:
