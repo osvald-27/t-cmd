@@ -35,6 +35,10 @@ $BIN >/dev/null 2>&1;                          expect_rc "no arguments is an err
 $BIN tests/sample_local.txt -n abc >/dev/null 2>&1; expect_rc "bad port is an error" 2 $?
 $BIN tests/sample_local.txt -d -5 >/dev/null 2>&1;  expect_rc "bad delay is an error" 2 $?
 $BIN --help >/dev/null 2>&1;                   expect_rc "help exits cleanly" 0 $?
+$BIN --version >/dev/null 2>&1;                expect_rc "version exits cleanly" 0 $?
+OUTPUT=$($BIN -V 2>/dev/null); RC=$?
+expect_rc "short version flag exits cleanly" 0 $RC
+echo "$OUTPUT" | grep -q "^t-cmd " && ok "version output starts with t-cmd" || bad "version output is wrong"
 $BIN --listen tests/sample_local.txt >/dev/null 2>&1; expect_rc "listen with a file is an error" 2 $?
 $BIN /nonexistent_file.txt >/dev/null 2>&1;    expect_rc "missing file is an IO error" 3 $?
 

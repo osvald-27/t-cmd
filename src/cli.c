@@ -26,6 +26,7 @@ void cli_print_usage(const char *prog_name) {
         "  -w, --pass <pass>     Login password (default: %s)\n"
         "  -d, --delay <ms>      Pause between commands in ms (default: %d)\n"
         "  -v, --verbose         Show protocol and prompt debug output\n"
+        "  -V, --version         Print the version and exit\n"
         "  -h, --help            Show this help\n",
         TCMD_VERSION, prog_name, prog_name, prog_name,
         TCMD_DEFAULT_HOST, TCMD_DEFAULT_USER, TCMD_DEFAULT_PASS, TCMD_DEFAULT_DELAY_MS);
@@ -81,6 +82,7 @@ int cli_parse(int argc, char **argv, tcmd_config_t *cfg) {
         {"pass",    required_argument, NULL, 'w'},
         {"delay",   required_argument, NULL, 'd'},
         {"verbose", no_argument,       NULL, 'v'},
+        {"version", no_argument,       NULL, 'V'},
         {"help",    no_argument,       NULL, 'h'},
         {NULL, 0, NULL, 0}
     };
@@ -91,7 +93,7 @@ int cli_parse(int argc, char **argv, tcmd_config_t *cfg) {
     int opt;
 
     optind = 1;
-    while ((opt = getopt_long(argc, argv, "ln:i:p:u:w:d:vh", long_opts, NULL)) != -1) {
+    while ((opt = getopt_long(argc, argv, "ln:i:p:u:w:d:vVh", long_opts, NULL)) != -1) {
         switch (opt) {
             case 'l':
                 has_listen = true;
@@ -134,6 +136,9 @@ int cli_parse(int argc, char **argv, tcmd_config_t *cfg) {
             case 'v':
                 cfg->verbose = true;
                 break;
+            case 'V':
+                printf("t-cmd %s\n", TCMD_VERSION);
+                exit(TCMD_OK);
             case 'h':
                 cli_print_usage(argv[0]);
                 exit(TCMD_OK);
