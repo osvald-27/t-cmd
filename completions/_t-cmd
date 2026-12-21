@@ -1,0 +1,14 @@
+#compdef t-cmd
+
+_arguments -s \
+    '(-l --listen)'{-l,--listen}'[run as the local terminal worker]' \
+    '(-n --net)'{-n+,--net=}'[port or host:port]:target: ' \
+    '(-i --ip)'{-i+,--ip=}'[target IP or hostname]:address: ' \
+    '(-p --prot)'{-p+,--prot=}'[protocol]:protocol:(telnet http https)' \
+    '(-u --user)'{-u+,--user=}'[login username]:user: ' \
+    '(-w --pass)'{-w+,--pass=}'[login password]:password: ' \
+    '(-d --delay)'{-d+,--delay=}'[pause between commands in ms]:ms: ' \
+    '(-v --verbose)'{-v,--verbose}'[show protocol and prompt debug output]' \
+    '(- *)'{-V,--version}'[print the version and exit]' \
+    '(- *)'{-h,--help}'[show this help]' \
+    '1:command file:_files'

@@ -21,6 +21,8 @@ t-cmd --version
 Once you are happy with a build—or after pulling new changes—run `sudo make install` to install or update the system-wide `t-cmd` binary.
 `make debug` builds with symbols and no optimisation. `sudo make uninstall` removes it again.
 
+Tab completion for bash and zsh ships in `completions/`. `sudo make install` puts it in place, and `sudo make uninstall` removes it with the binary.
+
 ## How to use it
 
 ### 1. Terminal to terminal
