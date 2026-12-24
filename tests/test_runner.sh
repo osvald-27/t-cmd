@@ -68,7 +68,6 @@ kill -INT "$LISTENER_PID"; wait "$LISTENER_PID" 2>/dev/null; LISTENER_PID=""
 [ ! -e "$SOCK" ] && ok "Ctrl+C removed the socket" || bad "socket was left behind"
 
 # 4. Stub protocols
-$BIN tests/sample_vyos.txt -n 8080 -p http >/dev/null 2>&1;   expect_rc "http stub gives code 7" 7 $?
 $BIN tests/sample_vyos.txt -n 8443 -p https >/dev/null 2>&1;  expect_rc "https stub gives code 7" 7 $?
 $BIN tests/sample_vyos.txt -n 8080 -p gopher >/dev/null 2>&1; expect_rc "unknown protocol gives code 7" 7 $?
 
@@ -126,6 +125,51 @@ else
 fi
 
 $BIN tests/sample_vyos.txt -n 1 -p telnet >/dev/null 2>&1; expect_rc "closed port gives code 5" 5 $?
+
+# 6. HTTP against the mock server (needs python3)
+if command -v python3 >/dev/null 2>&1; then
+    HTTP_PORT=$((MOCK_PORT + 10))
+    python3 tools/mock_http.py "$HTTP_PORT" >/dev/null 2>&1 &
+    HTTP_PID=$!
+    sleep 0.5
+
+    TMP_HTTP_BATCH=$(mktemp)
+    cat <<'EOF' > "$TMP_HTTP_BATCH"
+configure
+set system banner pre-login "Hello 'world' & $USER \ test"
+set bogus option
+commit
+EOF
+
+    OUTPUT=$($BIN "$TMP_HTTP_BATCH" -n "$HTTP_PORT" -p http -d 10 2>&1); RC=$?
+    expect_rc "http batch with a bad line exits 1" 1 $RC
+    echo "$OUTPUT" | grep -q "Total: 4 | Clean: 3 | Flagged: 1" && ok "http summary is right" || bad "http summary is wrong"
+    echo "$OUTPUT" | grep -Fq 'set system banner pre-login "Hello '\''world'\'' & $USER \ test"' && ok "http quotes and special chars arrived intact" || bad "http mangled quotes or special chars"
+    echo "$OUTPUT" | grep -q "commit" && ok "http carried on after the 400 error" || bad "http stopped early"
+
+    kill "$HTTP_PID" 2>/dev/null; wait "$HTTP_PID" 2>/dev/null
+
+    # Chunked Transfer-Encoding + Bearer token auth
+    CHUNK_PORT=$((HTTP_PORT + 1))
+    python3 tools/mock_http.py "$CHUNK_PORT" --chunked --token secret-key >/dev/null 2>&1 &
+    CHUNK_PID=$!
+    sleep 0.5
+
+    OUTPUT=$($BIN tests/sample_vyos.txt -n "$CHUNK_PORT" -p http -w secret-key -d 10 2>&1); RC=$?
+    expect_rc "http chunked response with valid token exits 0" 0 $RC
+    echo "$OUTPUT" | grep -q "Total: 5 | Clean: 5 | Flagged: 0" && ok "http chunked summary is right" || bad "http chunked summary is wrong"
+
+    OUTPUT=$($BIN tests/sample_vyos.txt -n "$CHUNK_PORT" -p http -w wrong-key -d 10 2>&1); RC=$?
+    expect_rc "http 401 unauthorized flags lines and exits 1" 1 $RC
+    echo "$OUTPUT" | grep -q "Unauthorized: invalid API token" && ok "http 401 body surfaced to user" || bad "http 401 body missing"
+
+    kill "$CHUNK_PID" 2>/dev/null; wait "$CHUNK_PID" 2>/dev/null
+    rm -f "$TMP_HTTP_BATCH"
+else
+    echo "[SKIP] python3 not found, http tests skipped"
+fi
+
+$BIN tests/sample_vyos.txt -n 1 -p http >/dev/null 2>&1; expect_rc "http closed port gives code 5" 5 $?
 
 echo "=== $PASS passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]
