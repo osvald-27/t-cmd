@@ -1,6 +1,6 @@
 # Architecture
 
-t-cmd has three jobs and a small amount of code for each.
+t-cmd has three jobs and a small amount of code for each job.
 
 ```
 main.c          reads the command line, loads the file, picks a route
