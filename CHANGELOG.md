@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Man page `man/t-cmd.1`, installed and removed by `make install` /
+  `make uninstall`.
+
 ## 1.0.0
 
 First release.

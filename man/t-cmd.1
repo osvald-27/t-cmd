@@ -1,0 +1,151 @@
+.TH T-CMD 1 "December 2026" "t-cmd 1.0.0" "User Commands"
+.SH NAME
+t-cmd \- run a list of commands from a text file, one line at a time
+.SH SYNOPSIS
+.B t-cmd
+.B \-\-listen
+|
+.B \-l
+.br
+.B t-cmd
+.I commands.txt
+.br
+.B t-cmd
+.I commands.txt
+.B \-n
+.I port|host:port
+[
+.B \-\-ip
+.I host
+] [
+.B \-p
+.I proto
+] [
+.I options
+]
+.SH DESCRIPTION
+.B t-cmd
+runs the commands in a text file one line at a time and never stops
+because one line failed.
+.PP
+With
+.B \-\-listen
+it starts a local worker in the current terminal and waits on a UNIX
+socket. Running
+.B t-cmd
+with only a command file sends the commands to that worker, so they run
+in the listening terminal's shell. Press Ctrl+C to stop the worker; the
+socket file is removed when it stops. Each line runs in its own shell,
+so a
+.B cd
+or
+.B export
+on one line does not carry to the next line.
+.PP
+With
+.B \-n
+and/or
+.B \-\-ip
+the commands are sent to a network device instead, for example a VyOS
+console over Telnet. A port alone means 127.0.0.1. An IP alone uses the
+normal port for the protocol (23 for telnet, 80 for http, 443 for
+https). Telnet is the default protocol; http and https are registered
+stubs and exit with code 7.
+.PP
+Blank lines and lines starting with # in the command file are skipped,
+and Windows line endings are cleaned up. Lines are sent with a pause
+between them (150 ms by default). At the end a summary lists every
+failed or flagged line.
+.SH OPTIONS
+.TP
+.B \-l, \-\-listen
+Run as the local terminal worker. Cannot be combined with a file,
+.B \-\-net
+or
+.B \-\-ip .
+.TP
+.B \-n, \-\-net \fItarget\fR
+Port (for example 5006) or host:port (for example 192.168.1.10:23).
+.TP
+.B \-i, \-\-ip \fIaddress\fR
+Target IP or hostname (default: 127.0.0.1).
+.B \-ip
+with a single dash works too.
+.TP
+.B \-p, \-\-prot \fIproto\fR
+Protocol: telnet (default), http, https.
+.TP
+.B \-u, \-\-user \fIusername\fR
+Login username (default: vyos).
+.TP
+.B \-w, \-\-pass \fIpassword\fR
+Login password (default: vyos).
+.TP
+.B \-d, \-\-delay \fIms\fR
+Pause between commands in ms (default: 150).
+.TP
+.B \-v, \-\-verbose
+Show protocol and prompt debug output.
+.TP
+.B \-V, \-\-version
+Print the version and exit.
+.TP
+.B \-h, \-\-help
+Show the usage help.
+.SH EXIT STATUS
+.TP
+.B 0
+Everything worked.
+.TP
+.B 1
+The batch ran to the end but at least one line failed or was flagged.
+.TP
+.B 2
+Bad command line.
+.TP
+.B 3
+File could not be opened or read.
+.TP
+.B 4
+No worker to talk to, worker already running, or the worker died mid batch.
+.TP
+.B 5
+Could not resolve, connect or send to the network device.
+.TP
+.B 6
+Login to the device failed.
+.TP
+.B 7
+Protocol unknown, or registered but not built yet.
+.PP
+Code 1 is the only code that means "we ran everything and some lines
+failed". All the others mean the batch did not run properly.
+.SH EXAMPLES
+Start the worker in the terminal that should run the commands:
+.PP
+.RS
+.B t-cmd \-\-listen
+.RE
+.PP
+Send it a command file from another terminal:
+.PP
+.RS
+.B t-cmd path/to/commands.txt
+.RE
+.PP
+Push a config file to a router console over Telnet, slowing the lines
+down if characters are dropped:
+.PP
+.RS
+.B t-cmd commands.txt \-n 5006 \-p telnet
+.br
+.B t-cmd commands.txt \-\-ip 192.168.1.10 \-d 400
+.RE
+.SH FILES
+.TP
+.I /tmp/t-cmd-<uid>.sock
+Socket the local worker listens on, where <uid> is your user id.
+Removed when the worker stops.
+.SH SEE ALSO
+The README and the contracts/ folder in the t-cmd repository
+(contracts/exit_codes.md for the exit code list).

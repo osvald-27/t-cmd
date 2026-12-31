@@ -11,6 +11,7 @@ DESTDIR   ?=
 SHAREDIR  := $(dir $(PREFIX))share
 BASHCOMPDIR := $(SHAREDIR)/bash-completion/completions
 ZSHCOMPDIR  := $(SHAREDIR)/zsh/site-functions
+MANDIR     := $(SHAREDIR)/man/man1
 
 SRCS := src/main.c \
         src/cli.c \
@@ -42,16 +43,18 @@ $(BUILD_DIR)/%.o: src/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 install: $(TARGET)
-	install -d $(DESTDIR)$(PREFIX) $(DESTDIR)$(BASHCOMPDIR) $(DESTDIR)$(ZSHCOMPDIR)
+	install -d $(DESTDIR)$(PREFIX) $(DESTDIR)$(BASHCOMPDIR) $(DESTDIR)$(ZSHCOMPDIR) $(DESTDIR)$(MANDIR)
 	install -m 0755 $(TARGET) $(DESTDIR)$(PREFIX)/t-cmd
 	install -m 0644 completions/t-cmd.bash $(DESTDIR)$(BASHCOMPDIR)/t-cmd
 	install -m 0644 completions/_t-cmd $(DESTDIR)$(ZSHCOMPDIR)/_t-cmd
+	install -m 0644 man/t-cmd.1 $(DESTDIR)$(MANDIR)/t-cmd.1
 	@echo "[INSTALL] Installed to $(DESTDIR)$(PREFIX)/t-cmd"
 	@echo "[INSTALL] Installed completions to $(DESTDIR)$(BASHCOMPDIR) and $(DESTDIR)$(ZSHCOMPDIR)"
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/t-cmd
 	rm -f $(DESTDIR)$(BASHCOMPDIR)/t-cmd $(DESTDIR)$(ZSHCOMPDIR)/_t-cmd
+	rm -f $(DESTDIR)$(MANDIR)/t-cmd.1
 	@echo "[UNINSTALL] Removed $(DESTDIR)$(PREFIX)/t-cmd and its completions"
 
 test: $(TARGET)
